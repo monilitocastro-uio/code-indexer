@@ -173,32 +173,13 @@ class CodeChunker:
     def _merge_small_nodes(self, nodes: List[Node], source_code: str) -> List[Node]:
         """
         Merge adjacent nodes that are too small.
+        
+        For semantic chunking, we keep all top-level semantic units (functions, classes, etc.)
+        even if they're small, rather than merging them and losing semantic boundaries.
         """
-        if not nodes:
-            return []
-
-        merged = [nodes[0]]
-        
-        for node in nodes[1:]:
-            last_node = merged[-1]
-            last_size = len(self._get_node_text(last_node, source_code))
-            current_size = len(self._get_node_text(node, source_code))
-            
-            # Estimate tokens
-            last_tokens = last_size // 4
-            current_tokens = current_size // 4
-            
-            # Merge if both are small and adjacent
-            if (last_tokens < self.min_chunk_tokens and 
-                current_tokens < self.min_chunk_tokens and
-                node.start_byte - last_node.end_byte < 100):  # Close together
-                # For simplicity, keep the larger node
-                if current_size > last_size:
-                    merged[-1] = node
-            else:
-                merged.append(node)
-        
-        return merged
+        # Don't merge - preserve semantic boundaries
+        # Each function, class, etc. should be its own chunk
+        return nodes
 
     def _split_large_chunk(
         self, 
@@ -209,9 +190,11 @@ class CodeChunker:
     ) -> List[CodeChunk]:
         """
         Split a large chunk into smaller pieces.
-        Tries to split at child node boundaries first.
+        Tries to split at child node boundaries first, then falls back to line-based splitting.
         """
         chunks = []
+        node_text = self._get_node_text(node, source_code)
+        estimated_tokens = len(node_text) // 4
         
         # Try to split by child nodes
         children = [child for child in node.children if child.type != 'comment']
@@ -238,10 +221,55 @@ class CodeChunker:
             if current_group:
                 group_text = source_code[current_group[0].start_byte:current_group[-1].end_byte]
                 chunks.append(self._create_chunk(current_group[0], group_text, file_path))
-        else:
-            # Can't split further, just create one chunk
-            chunk_text = self._get_node_text(node, source_code)
-            chunks.append(self._create_chunk(node, chunk_text, file_path))
+        
+        # If we couldn't split by children or still have chunks that are too large,
+        # fall back to line-based splitting
+        if not chunks or any(len(chunk.content) // 4 > self.max_chunk_tokens for chunk in chunks):
+            chunks = []
+            lines = node_text.split('\n')
+            chunk_lines = []
+            current_tokens = 0
+            start_line = node.start_point[0] + 1
+            
+            for i, line in enumerate(lines):
+                line_tokens = len(line) // 4
+                
+                if current_tokens + line_tokens > self.max_chunk_tokens and chunk_lines:
+                    # Create chunk from accumulated lines
+                    content = '\n'.join(chunk_lines)
+                    import hashlib
+                    chunk_hash = hashlib.sha256(content.encode()).hexdigest()[:16]
+                    
+                    chunks.append(CodeChunk(
+                        content=content,
+                        start_line=start_line,
+                        end_line=start_line + len(chunk_lines) - 1,
+                        file_path=file_path,
+                        node_type=node.type,
+                        chunk_hash=chunk_hash
+                    ))
+                    
+                    chunk_lines = [line]
+                    current_tokens = line_tokens
+                    start_line = node.start_point[0] + 1 + i
+                else:
+                    chunk_lines.append(line)
+                    current_tokens += line_tokens
+            
+            # Add remaining lines
+            if chunk_lines:
+                content = '\n'.join(chunk_lines)
+                import hashlib
+                chunk_hash = hashlib.sha256(content.encode()).hexdigest()[:16]
+                
+                chunks.append(CodeChunk(
+                    content=content,
+                    start_line=start_line,
+                    end_line=start_line + len(chunk_lines) - 1,
+                    file_path=file_path,
+                    node_type=node.type,
+                    chunk_hash=chunk_hash
+                ))
         
         return chunks
 
