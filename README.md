@@ -89,6 +89,49 @@ python -m src.cli stats --codebase /path/to/your/codebase
 python -m src.cli clear --codebase /path/to/your/codebase
 ```
 
+## REST API Server
+
+For integration with custom clients or web applications, you can run the API server:
+
+```bash
+# Start the API server
+uvicorn src.api:app --host 0.0.0.0 --port 8000
+
+# Or with auto-reload for development
+uvicorn src.api:app --reload --port 8000
+```
+
+The API will be available at `http://localhost:8000` with:
+- **Interactive docs**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
+
+### API Usage Examples
+
+**Index a codebase:**
+```bash
+curl -X POST http://localhost:8000/index \
+  -H "X-API-Key: sk-your-openai-key" \
+  -H "Content-Type: application/json" \
+  -d '{"codebase_path": "/path/to/code", "force_reindex": false}'
+```
+
+**Search:**
+```bash
+curl -X POST http://localhost:8000/search \
+  -H "X-API-Key: sk-your-openai-key" \
+  -H "Content-Type: application/json" \
+  -d '{"codebase_path": "/path/to/code", "query": "authentication", "n_results": 5}'
+```
+
+**Get stats:**
+```bash
+curl -X POST http://localhost:8000/stats \
+  -H "Content-Type: application/json" \
+  -d '{"codebase_path": "/path/to/code"}'
+```
+
+See [API_USAGE.md](API_USAGE.md) for complete API documentation, client examples in Python/JavaScript, and more.
+
 ## Programmatic Usage
 
 ```python

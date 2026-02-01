@@ -43,10 +43,17 @@ class CodebaseIndexer:
         # Initialize components
         self.chunker = CodeChunker(max_chunk_tokens=max_chunk_tokens)
         self.vector_db = VectorDatabase(db_path=db_path)
-        self.embedding_generator = embedding_generator or EmbeddingGenerator()
+        self._embedding_generator = embedding_generator  # Lazy-load if None
         
         # Create cache directory
         self.merkle_cache_path.parent.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def embedding_generator(self):
+        """Lazy-load embedding generator to avoid requiring API key for stats/clear operations."""
+        if self._embedding_generator is None:
+            self._embedding_generator = EmbeddingGenerator()
+        return self._embedding_generator
 
     def index_codebase(self, force_reindex: bool = False) -> Dict[str, any]:
         """
